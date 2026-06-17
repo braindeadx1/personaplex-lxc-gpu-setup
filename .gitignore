@@ -1,0 +1,12 @@
+# never commit secrets or generated artifacts
+.env
+*.pem
+*.key
+hf-token
+.secrets/
+hf-cache/
+.venv/
+*.run
+*.wav
+*.log
+__pycache__/

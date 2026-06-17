@@ -1,0 +1,17 @@
+[Unit]
+Description=NVIDIA PersonaPlex (moshi full-duplex speech server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/personaplex
+ExecStart=/opt/personaplex/run.sh
+Restart=on-failure
+RestartSec=5
+# First start downloads ~16-20 GB of weights
+TimeoutStartSec=1800
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

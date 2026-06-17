@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# GPU coexistence toggle — run on the PROXMOX HOST.
+#
+# PersonaPlex needs a >=24 GB GPU. If that GPU is shared with other LXC containers
+# (LLM server, embeddings, image gen, ...), this pauses them to free VRAM, starts
+# PersonaPlex, and reverses it on 'off'. This is time-sharing.
+#
+# Edit these for your setup:
+PPLEX_CT=7105                 # the PersonaPlex container id
+NEIGHBOUR_CTS=(7100)         # container id(s) that occupy the same GPU (stopped on 'on')
+GPU_INDEX=0                  # nvidia-smi index of the shared GPU
+PPLEX_URL="https://<container-ip>:8998"
+
+set -euo pipefail
+
+free_vram_wait() {
+  for _ in $(seq 1 30); do
+    used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -i "$GPU_INDEX" | tr -d ' ')
+    [ "${used:-9999}" -lt 2000 ] && return 0
+    sleep 2
+  done
+}
+
+case "${1:-}" in
+  on)
+    for ct in "${NEIGHBOUR_CTS[@]}"; do
+      echo "[personaplex-session] stopping neighbour CT $ct (frees GPU $GPU_INDEX) ..."
+      pct stop "$ct" || true
+    done
+    free_vram_wait
+    echo "[personaplex-session] starting PersonaPlex (CT $PPLEX_CT) ..."
+    pct exec "$PPLEX_CT" -- systemctl start personaplex
+    echo "[personaplex-session] up: $PPLEX_URL"
+    ;;
+  off)
+    echo "[personaplex-session] stopping PersonaPlex (CT $PPLEX_CT) ..."
+    pct exec "$PPLEX_CT" -- systemctl stop personaplex || true
+    for ct in "${NEIGHBOUR_CTS[@]}"; do
+      echo "[personaplex-session] resuming neighbour CT $ct ..."
+      pct start "$ct"
+    done
+    ;;
+  status)
+    echo "== PersonaPlex CT $PPLEX_CT =="; pct status "$PPLEX_CT"
+    pct exec "$PPLEX_CT" -- systemctl is-active personaplex || true
+    for ct in "${NEIGHBOUR_CTS[@]}"; do echo "== neighbour CT $ct =="; pct status "$ct"; done
+    echo "== GPU $GPU_INDEX =="; nvidia-smi --query-gpu=memory.used,memory.free --format=csv -i "$GPU_INDEX"
+    ;;
+  *)
+    echo "Usage: personaplex-session {on|off|status}"; exit 1 ;;
+esac
